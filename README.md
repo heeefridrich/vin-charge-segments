@@ -26,6 +26,8 @@
 
 ## 逐车处理结果
 
+逐车处理结果见 [`v1.1.0` 发行版附件](https://github.com/heeefridrich/vin-charge-segments/releases/tag/v1.1.0)，按车辆编号范围下载。例如，`vin001-vin025.zip` 包含 `vin1` 至 `vin25` 的结果。每个 ZIP 均可单独解压。
+
 `vin1` 至 `vin300` 各对应一个车辆目录，共 3,295 个文件。
 
 | 文件 | 车辆目录数 | 内容 |
