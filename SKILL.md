@@ -15,13 +15,13 @@ description: 处理长安新能源汽车电池数据集的单车 VIN CSV，按�
 
 日内钟表用 terminaltime=0 定位 00:00。统计从第一条原始记录算到最后一条，包含中间的空档。vin1 的范围是第 48 秒到第 106,357,174 秒，持续 106,357,126 秒。核对字段、时间单位、状态编码和标称 10 秒采样周期。
 
-先逐行检查原始 CSV 的全部 13 个必填字段：`terminaltime`、`soc`、`speed`、`totalodometer`、`chargestatus`、`totalvoltage`、`totalcurrent`、`minvoltagebattery`、`maxvoltagebattery`、`mintemperaturevalue`、`maxtemperaturevalue`、`batteryvoltage`、`probetemperatures`。空单元格、纯空白或空值标记（如 NaN、NULL）均视为缺项。数值 0 是已填值，按相应字段的工况规则处理。两个列表字段检查整格是否缺失。
+先逐行检查原始 CSV 的全部 13 个字段：`terminaltime`、`soc`、`speed`、`totalodometer`、`chargestatus`、`totalvoltage`、`totalcurrent`、`minvoltagebattery`、`maxvoltagebattery`、`mintemperaturevalue`、`maxtemperaturevalue`、`batteryvoltage`、`probetemperatures`。空单元格、纯空白或空值标记（如 NaN、NULL）均视为缺项。数值 0 是已填值，按相应字段的工况规则处理。两个列表字段检查整格是否缺失。若仅缺 `batteryvoltage`、`probetemperatures` 中的一项或两项，继续执行状态码、车速、电流和同刻工况冲突检查。通过检查的行正常参与工况计时、起止佐证、充电分段和包侧功率计算，按常规计入有效覆盖秒数。有此类保留行时，输出 `保留记录列表缺项明细.csv`，列出原始数据行号、时间戳和缺失字段。
 
 按下列优先级给每行分配一个删除原因。令 c 为状态码，v 为车速，I 为原始总电流，负值代表电池净充入。
 
 |顺序|删除条件|
 |---|---|
-|1|任一必填字段缺项，整行删除。原因统一记为“原始字段缺项”，在 `删除明细.csv` 的“缺失字段”列列出该行全部缺项，保留原始数据行号。|
+|1|两个列表以外的 11 个字段中任一项缺失，整行删除。原因统一记为“原始字段缺项”，在 `删除明细.csv` 的“缺失字段”列列出该行全部缺项，保留原始数据行号。|
 |2|c = 255。|
 |3|c = 0。|
 |4|c = 1、v = 0 且 I > 1 A。|

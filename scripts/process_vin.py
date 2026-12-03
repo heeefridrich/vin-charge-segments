@@ -13,9 +13,11 @@ import pandas as pd
 STATES = ["停车充电", "行驶", "静止未充电", "充电完成静止", "清洗剔除", "待核查"]
 REASONS = ["保留", "原始字段缺项", "状态码255", "状态码0", "停车充电电流大于1A", "静止未充电电流小于负1A",
            "码1伴正车速", "码4伴正车速", "同刻工况冲突"]
-REQUIRED = ["terminaltime", "soc", "speed", "totalodometer", "chargestatus", "totalvoltage",
+INPUT_FIELDS = ["terminaltime", "soc", "speed", "totalodometer", "chargestatus", "totalvoltage",
             "totalcurrent", "minvoltagebattery", "maxvoltagebattery", "mintemperaturevalue",
             "maxtemperaturevalue", "batteryvoltage", "probetemperatures"]
+OPTIONAL_LISTS = {"batteryvoltage", "probetemperatures"}
+REQUIRED_MASK = sum(1 << bit for bit, name in enumerate(INPUT_FIELDS) if name not in OPTIONAL_LISTS)
 ENC = "utf-8-sig"
 
 
@@ -156,9 +158,9 @@ def read_required_fields(source):
     numeric = ["terminaltime","speed","soc","totalcurrent","totalvoltage","chargestatus"]
     frames = []
     masks = []
-    for chunk in pd.read_csv(source, usecols=REQUIRED, dtype=str, chunksize=40000, skip_blank_lines=False):
+    for chunk in pd.read_csv(source, usecols=INPUT_FIELDS, dtype=str, chunksize=40000, skip_blank_lines=False):
         mask = np.zeros(len(chunk), dtype=np.uint16)
-        for bit, name in enumerate(REQUIRED):
+        for bit, name in enumerate(INPUT_FIELDS):
             values = chunk[name].str.strip()
             missing = values.isna() | values.isin(["", "NaN", "nan", "NA", "N/A", "null", "NULL", "None"])
             mask |= missing.to_numpy(dtype=np.uint16) << bit
@@ -175,7 +177,8 @@ def run(source, out):
     if not np.isfinite(timestamps).all() or (timestamps%1!=0).any():
         raise ValueError("请检查非空时间戳是否为有限整秒")
     c,v,i = data.chargestatus,data.speed,data.totalcurrent
-    rule_masks = [missing!=0, c==255, c==0, (c==1)&(v==0)&(i>1), (c==3)&(v==0)&(i< -1),
+    required_missing = (missing & REQUIRED_MASK) != 0
+    rule_masks = [required_missing, c==255, c==0, (c==1)&(v==0)&(i>1), (c==3)&(v==0)&(i< -1),
                   (c==1)&(v>0), (c==4)&(v>0)]
     reason = np.select(rule_masks,range(1,len(rule_masks)+1),default=0)
     raw = np.select([(c==1)&(v==0),(c==3)&(v>0),(c==3)&(v==0),(c==4)&(v==0)],range(4),default=4)
@@ -200,10 +203,16 @@ def run(source, out):
     audit.insert(0,"原始数据行号",audit.index+1)
     audit["删除原因"] = np.asarray(REASONS)[reason[reason!=0]]
     audit_masks = pd.Series(missing[reason!=0], index=audit.index)
-    names = {mask: "、".join(name for bit, name in enumerate(REQUIRED) if mask & (1 << bit))
-             for mask in audit_masks.unique()}
+    names = {mask: "、".join(name for bit, name in enumerate(INPUT_FIELDS) if mask & (1 << bit))
+             for mask in np.unique(missing)}
     audit["缺失字段"] = audit_masks.map(names)
     save(audit,out/"删除明细.csv")
+    flagged = keep & (missing != 0)
+    if flagged.any():
+        kept_lists = data.loc[flagged, ["terminaltime"]].copy()
+        kept_lists.insert(0, "原始数据行号", kept_lists.index + 1)
+        kept_lists["缺失字段"] = pd.Series(missing[flagged], index=kept_lists.index).map(names)
+        save(kept_lists, out/"保留记录列表缺项明细.csv")
     count = np.bincount(reason[~pending],minlength=len(REASONS))
     save(pd.DataFrame({"原因":REASONS+["待核查"],"行数":[*count,int(pending.sum())]}),out/"清洗计数.csv")
     if pending.any():
@@ -213,6 +222,7 @@ def run(source, out):
             if review.empty:
                 continue
             review.insert(0,"原始数据行号",review.index+1)
+            review["缺失字段"] = pd.Series(missing[review.index], index=review.index).map(names)
             review["待核查原因"] = np.where(unknown[review.index],"工况规则未覆盖","同刻另有未识别工况")
             review.to_csv(out/"待核查原始记录.csv",index=False,header=first_pending,
                           mode="w" if first_pending else "a",encoding=ENC)
